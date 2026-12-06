@@ -1614,6 +1614,7 @@
     if (t === 'auto') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = t;
     const seg = $('#theme-switch');
+    if (!seg) return;
     seg.querySelectorAll('button[data-theme-choice]').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.themeChoice === t));
     });
@@ -2150,7 +2151,8 @@
       renderAll({ animate: true });
     });
 
-    $('#theme-switch').addEventListener('click', (ev) => {
+    const themeSwitch = $('#theme-switch');
+    if (themeSwitch) themeSwitch.addEventListener('click', (ev) => {
       const b = ev.target.closest('button[data-theme-choice]');
       if (!b || b.dataset.themeChoice === state.settings.theme) return;
       state.settings.theme = b.dataset.themeChoice;
@@ -2220,7 +2222,7 @@
     ro.observe($('#pulse-chart'));
     ro.observe($('#chol-chart'));
     new ResizeObserver(() => moveThumb()).observe($('#range-filter'));
-    new ResizeObserver(() => moveThumb($('#theme-switch'))).observe($('#theme-switch'));
+    if (themeSwitch) new ResizeObserver(() => moveThumb(themeSwitch)).observe(themeSwitch);
 
     // If the app stays open past midnight, roll "today" forward.
     let lastDay = todayYmd();
