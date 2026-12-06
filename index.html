@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Heart Health Log</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23dc3c3d' d='M12 21s-7.5-4.6-9.6-9.3C.9 8.3 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.5.8-1.3 2.3-2.5 4.4-2.5 3.6 0 5.7 3.8 4.2 7.2C19.5 16.4 12 21 12 21z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+          <path class="heart" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.3 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.5.8-1.3 2.3-2.5 4.4-2.5 3.6 0 5.7 3.8 4.2 7.2C19.5 16.4 12 21 12 21z"/>
+          <path class="pulse" pathLength="100" d="M4 12.2h4l1.6-3 2.4 6 1.8-3.6H20"/>
+        </svg>
+        <div>
+          <h1>Heart Health Log</h1>
+          <p class="tagline">Daily readings from your blood pressure monitor</p>
+        </div>
+      </div>
+      <div class="header-controls no-print">
+        <button type="button" class="btn btn-ghost" id="effects-toggle" aria-pressed="true">Effects: on</button>
+        <button type="button" class="btn btn-ghost" id="theme-toggle">Theme: auto</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div id="crisis-banner" class="banner" role="alert" hidden>
+      <div class="banner-body">
+        <strong id="crisis-title">This reading is in the hypertensive crisis range.</strong>
+        <p>Wait five minutes, then measure again. If it is still above 180/120, contact your doctor right away.
+          If you also have chest pain, shortness of breath, back pain, numbness or weakness, a change in vision,
+          or difficulty speaking, call your local emergency number now.</p>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="crisis-dismiss">Dismiss</button>
+    </div>
+
+    <section class="card log-card no-print" aria-labelledby="log-title">
+      <div class="card-head">
+        <h2 id="log-title">Log a reading</h2>
+        <span id="today-status" class="today-status"></span>
+      </div>
+
+      <form id="entry-form" novalidate autocomplete="off">
+        <div class="row-when">
+          <label class="field">
+            <span class="field-label">Date</span>
+            <input type="date" id="f-date" required>
+          </label>
+          <label class="field">
+            <span class="field-label">Time</span>
+            <input type="time" id="f-time">
+          </label>
+        </div>
+
+        <div class="groups">
+          <fieldset class="group bp-group">
+            <legend>Blood pressure monitor</legend>
+            <div class="bp-layout">
+              <div class="monitor">
+                <p class="monitor-hint">Copy the numbers from your monitor's screen</p>
+                <label class="lcd-row">
+                  <span class="lcd-label">SYS <small>mmHg</small></span>
+                  <input type="number" id="f-sys" class="lcd-input" inputmode="numeric" step="1" min="50" max="300" placeholder="118">
+                </label>
+                <label class="lcd-row">
+                  <span class="lcd-label">DIA <small>mmHg</small></span>
+                  <input type="number" id="f-dia" class="lcd-input" inputmode="numeric" step="1" min="30" max="200" placeholder="78">
+                </label>
+                <label class="lcd-row">
+                  <span class="lcd-label">PULSE <small>/min</small></span>
+                  <input type="number" id="f-pulse" class="lcd-input" inputmode="numeric" step="1" min="20" max="250" placeholder="70">
+                </label>
+              </div>
+              <div class="bp-side">
+                <div id="bp-preview" class="preview" aria-live="polite"></div>
+                <div class="symbols" role="group" aria-labelledby="symbols-label">
+                  <p class="symbols-label" id="symbols-label">Did the monitor show a symbol?</p>
+                  <label class="check">
+                    <input type="checkbox" id="f-irregular">
+                    <svg class="sym-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.6-4.6-9.3-9.1C1.4 7.9 3.6 4.5 7 4.5c2.1 0 3.6 1.2 5 3 1.4-1.8 2.9-3 5-3 3.4 0 5.6 3.4 4.3 6.9-1.7 4.5-9.3 9.1-9.3 9.1z"/><path class="wave" d="M5.5 12h3l1.4-2.6 2.2 5 1.6-2.4h4.8"/></svg>
+                    <span>Irregular heartbeat</span>
+                  </label>
+                  <label class="check">
+                    <input type="checkbox" id="f-moved">
+                    <svg class="sym-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="4"/><circle class="fill" cx="12" cy="7.6" r="2.1"/><path d="M7.5 19c.4-3.9 2.2-6.4 4.5-6.4s4.1 2.5 4.5 6.4"/><path d="M5.6 11.4l-1.2-.8M18.4 11.4l1.2-.8"/></svg>
+                    <span>Body movement</span>
+                  </label>
+                  <p class="hint" id="symbol-hint">Movement symbol: rest a minute and measure again. Irregular heartbeat: tell your doctor if it keeps appearing.</p>
+                </div>
+              </div>
+            </div>
+          </fieldset>
+
+          <details class="group chol-group" id="chol-details">
+            <summary>Cholesterol <span class="unit">(optional, from a cholesterol test)</span></summary>
+            <label class="inline-select chol-units">
+              <span>Units</span>
+              <select id="unit-select">
+                <option value="mgdl">mg/dL</option>
+                <option value="mmol">mmol/L</option>
+              </select>
+            </label>
+            <div class="fields fields-4">
+              <label class="field">
+                <span class="field-label">Total</span>
+                <input type="number" id="f-total" data-lipid="total" inputmode="decimal" step="any" placeholder="180">
+              </label>
+              <label class="field">
+                <span class="field-label">LDL</span>
+                <input type="number" id="f-ldl" data-lipid="ldl" inputmode="decimal" step="any" placeholder="100">
+              </label>
+              <label class="field">
+                <span class="field-label">HDL</span>
+                <input type="number" id="f-hdl" data-lipid="hdl" inputmode="decimal" step="any" placeholder="55">
+              </label>
+              <label class="field">
+                <span class="field-label">Triglycerides</span>
+                <input type="number" id="f-trig" data-lipid="trig" inputmode="decimal" step="any" placeholder="130">
+              </label>
+            </div>
+            <p class="hint">Fill in whichever values your cholesterol test or lab report gives you.</p>
+          </details>
+        </div>
+
+        <label class="field">
+          <span class="field-label">Notes <small>(optional)</small></span>
+          <input type="text" id="f-note" maxlength="200" placeholder="e.g. after morning walk, took medication, felt stressed">
+        </label>
+
+        <div id="form-error" class="form-error" role="alert"></div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary" id="save-btn">Save reading</button>
+          <button type="button" class="btn btn-ghost" id="cancel-edit" hidden>Cancel edit</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="filter-row">
+      <span class="filter-label" id="range-label">Showing</span>
+      <div class="segmented no-print" id="range-filter" role="group" aria-labelledby="range-label">
+        <span class="seg-thumb" aria-hidden="true"></span>
+        <button type="button" data-range="7">7 days</button>
+        <button type="button" data-range="30">30 days</button>
+        <button type="button" data-range="90">90 days</button>
+        <button type="button" data-range="365">1 year</button>
+        <button type="button" data-range="all">All</button>
+      </div>
+      <span class="print-only" id="print-range"></span>
+    </div>
+
+    <section class="tiles" id="tiles" aria-label="Summary"></section>
+
+    <section class="card chart-card daily-card" aria-labelledby="daily-title">
+      <div class="card-head">
+        <div>
+          <h2 id="daily-title">Daily blood pressure</h2>
+          <p class="sub" id="daily-sub">Each bar goes from DIA (bottom) up to SYS (top), in mmHg</p>
+        </div>
+        <div class="legend" id="daily-legend"></div>
+      </div>
+      <div class="chart daily-chart" id="daily-chart"></div>
+    </section>
+
+    <div class="chart-grid" id="chart-grid">
+      <section class="card chart-card" aria-labelledby="pulse-chart-title">
+        <div class="card-head">
+          <div>
+            <h2 id="pulse-chart-title">Pulse</h2>
+            <p class="sub">beats per minute (/min), every reading</p>
+          </div>
+        </div>
+        <div class="chart" id="pulse-chart"></div>
+      </section>
+
+      <section class="card chart-card" id="chol-card" aria-labelledby="chol-chart-title">
+        <div class="card-head">
+          <div>
+            <h2 id="chol-chart-title">Cholesterol</h2>
+            <p class="sub" data-unit-label>mg/dL</p>
+          </div>
+          <div class="legend" id="chol-legend"></div>
+        </div>
+        <div class="chart" id="chol-chart"></div>
+      </section>
+    </div>
+
+    <section class="card history-card" aria-labelledby="history-title">
+      <div class="card-head">
+        <h2 id="history-title">History</h2>
+        <div class="actions no-print">
+          <button type="button" class="btn btn-ghost btn-sm" id="export-csv">Download CSV</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="export-json">Back up</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="import-btn">Restore / import</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="print-btn">Print report</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="history-table">
+          <thead>
+            <tr>
+              <th scope="col">Date</th>
+              <th scope="col">Time</th>
+              <th scope="col" class="num">SYS/DIA <small>mmHg</small></th>
+              <th scope="col">Level</th>
+              <th scope="col" class="num">Pulse <small>/min</small></th>
+              <th scope="col" class="num">Total <small data-unit-label>mg/dL</small></th>
+              <th scope="col" class="num">LDL</th>
+              <th scope="col" class="num">HDL</th>
+              <th scope="col" class="num">Trig.</th>
+              <th scope="col">Notes</th>
+              <th scope="col" class="no-print"><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="history-body"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="history-empty" hidden></p>
+    </section>
+
+    <section class="card ref-card" aria-labelledby="ref-title">
+      <details>
+        <summary><h2 id="ref-title">Reference ranges &amp; measuring tips</h2></summary>
+        <div class="ref-grid">
+          <div>
+            <h3>Blood pressure (adults, mmHg)</h3>
+            <table class="ref-table">
+              <tbody>
+                <tr><th scope="row">Normal</th><td>below 120 <em>and</em> below 80</td></tr>
+                <tr><th scope="row">Elevated</th><td>120–129 <em>and</em> below 80</td></tr>
+                <tr><th scope="row">High, stage 1</th><td>130–139 <em>or</em> 80–89</td></tr>
+                <tr><th scope="row">High, stage 2</th><td>140 or higher <em>or</em> 90 or higher</td></tr>
+                <tr><th scope="row">Hypertensive crisis</th><td>above 180 <em>and/or</em> above 120</td></tr>
+                <tr><th scope="row">Low</th><td>below 90 <em>or</em> below 60</td></tr>
+              </tbody>
+            </table>
+            <h3>Measuring tips</h3>
+            <ul class="tips">
+              <li>Sit quietly for 5 minutes first, back supported, feet flat.</li>
+              <li>Rest your arm on a table with the cuff at heart level.</li>
+              <li>No caffeine, exercise or smoking for 30 minutes before.</li>
+              <li>Measure at the same times each day; take 2 readings a minute apart.</li>
+            </ul>
+          </div>
+          <div>
+            <h3>Cholesterol (adults)</h3>
+            <table class="ref-table">
+              <thead><tr><th></th><th scope="col">mg/dL</th><th scope="col">mmol/L</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Total: desirable</th><td>below 200</td><td>below 5.2</td></tr>
+                <tr><th scope="row">Total: borderline high</th><td>200–239</td><td>5.2–6.1</td></tr>
+                <tr><th scope="row">Total: high</th><td>240+</td><td>6.2+</td></tr>
+                <tr><th scope="row">LDL: optimal</th><td>below 100</td><td>below 2.6</td></tr>
+                <tr><th scope="row">LDL: near optimal</th><td>100–129</td><td>2.6–3.3</td></tr>
+                <tr><th scope="row">LDL: borderline high</th><td>130–159</td><td>3.4–4.0</td></tr>
+                <tr><th scope="row">LDL: high</th><td>160–189</td><td>4.1–4.8</td></tr>
+                <tr><th scope="row">LDL: very high</th><td>190+</td><td>4.9+</td></tr>
+                <tr><th scope="row">HDL: low</th><td>below 40</td><td>below 1.0</td></tr>
+                <tr><th scope="row">HDL: protective</th><td>60+</td><td>1.6+</td></tr>
+                <tr><th scope="row">Triglycerides: normal</th><td>below 150</td><td>below 1.7</td></tr>
+                <tr><th scope="row">Triglycerides: borderline</th><td>150–199</td><td>1.7–2.2</td></tr>
+                <tr><th scope="row">Triglycerides: high</th><td>200–499</td><td>2.3–5.6</td></tr>
+                <tr><th scope="row">Triglycerides: very high</th><td>500+</td><td>5.7+</td></tr>
+              </tbody>
+            </table>
+            <p class="hint">Many guidelines suggest women aim for HDL of 50 mg/dL (1.3 mmol/L) or higher.</p>
+          </div>
+        </div>
+      </details>
+      <p class="disclaimer">These are general adult ranges for personal tracking, not a diagnosis.
+        Your doctor may set different targets for you.</p>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <p>Your readings are stored only in this browser on this device. Use <strong>Back up</strong> now and then so you don't lose them.</p>
+    <button type="button" class="btn btn-link no-print" id="erase-all">Erase all data</button>
+  </footer>
+
+  <input type="file" id="import-file" accept=".json,.csv,application/json,text/csv" hidden>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="confirm-dialog" class="dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+    <div class="dialog-body">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-message"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" id="confirm-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="confirm-ok">Delete</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
