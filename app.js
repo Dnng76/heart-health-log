@@ -1597,9 +1597,9 @@
     moveThumb();
   }
 
-  /* Slides the selection pill under the active range button. */
-  function moveThumb() {
-    const seg = $('#range-filter');
+  /* Slides the selection pill under the active button of a segmented control. */
+  function moveThumb(seg) {
+    seg = seg || $('#range-filter');
     const thumb = seg.querySelector('.seg-thumb');
     const b = seg.querySelector('button[aria-pressed="true"]');
     if (!thumb || !b || !b.offsetWidth) return;
@@ -1613,9 +1613,11 @@
     const t = state.settings.theme;
     if (t === 'auto') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = t;
-    const btn = $('#theme-toggle');
-    btn.textContent = `Theme: ${t}`;
-    btn.setAttribute('aria-label', `Color theme: ${t}. Click to change.`);
+    const seg = $('#theme-switch');
+    seg.querySelectorAll('button[data-theme-choice]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.themeChoice === t));
+    });
+    moveThumb(seg);
   }
 
   function applyEffects() {
@@ -2148,13 +2150,14 @@
       renderAll({ animate: true });
     });
 
-    $('#theme-toggle').addEventListener('click', (ev) => {
-      const order = ['auto', 'light', 'dark'];
-      state.settings.theme = order[(order.indexOf(state.settings.theme) + 1) % order.length];
+    $('#theme-switch').addEventListener('click', (ev) => {
+      const b = ev.target.closest('button[data-theme-choice]');
+      if (!b || b.dataset.themeChoice === state.settings.theme) return;
+      state.settings.theme = b.dataset.themeChoice;
       persist();
       if (!document.startViewTransition || !motionOn()) { applyTheme(); return; }
       // Circular reveal of the new theme, growing out of the button.
-      const r = ev.currentTarget.getBoundingClientRect();
+      const r = b.getBoundingClientRect();
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       const radius = Math.hypot(Math.max(cx, innerWidth - cx), Math.max(cy, innerHeight - cy));
       const vt = document.startViewTransition(() => applyTheme());
@@ -2217,6 +2220,7 @@
     ro.observe($('#pulse-chart'));
     ro.observe($('#chol-chart'));
     new ResizeObserver(() => moveThumb()).observe($('#range-filter'));
+    new ResizeObserver(() => moveThumb($('#theme-switch'))).observe($('#theme-switch'));
 
     // If the app stays open past midnight, roll "today" forward.
     let lastDay = todayYmd();

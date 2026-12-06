@@ -469,6 +469,14 @@ input.lcd-input::placeholder { opacity: 0.25; }
   transition: color 0.2s;
 }
 .segmented button:hover { color: var(--text-primary); }
+/* Auto / Light / Dark switch in the header */
+.theme-switch button { display: inline-flex; align-items: center; gap: 6px; height: 32px; }
+.theme-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.theme-icon .fill { fill: currentColor; stroke: none; }
+.theme-switch button[aria-pressed="true"] .theme-icon { animation: theme-icon-in 0.5s var(--ease-spring); }
+.theme-switch button[data-theme-choice="light"][aria-pressed="true"] .theme-icon { color: #e8a200; }
+.theme-switch button[data-theme-choice="dark"][aria-pressed="true"] .theme-icon { color: #7d8cff; }
+@keyframes theme-icon-in { from { transform: rotate(-90deg) scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
 .segmented button[aria-pressed="true"] { color: var(--text-primary); font-weight: 600; }
 
 /* ---------- Stat tiles ---------- */

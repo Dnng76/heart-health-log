@@ -21,7 +21,7 @@ Each browser keeps its own readings, so keep using the same browser.
 - **Date range:** 7, 30 or 90 days, 1 year, or all. The range applies to the summary, the charts and the history table.
 - **Edit or delete** any reading from the history table.
 - **Download CSV** (opens in Excel or Google Sheets), **Back up** (a JSON file), **Restore / import** (either file type; duplicates are skipped) and **Print report** (for appointments).
-- Light and dark themes. Switching themes reveals the new one in a circle that grows from the button.
+- **Light and dark mode:** use the **Auto / Light / Dark** switch at the top right. Auto follows your phone's or computer's own setting. Your choice is remembered, and the new theme spreads out in a circle from the button you click.
 - **Animations and effects:**
   - The heart logo beats at the pulse from your latest reading.
   - The daily bars grow in one after another. The pulse and cholesterol lines trace in like an ECG sweep, with a slow ripple on your newest reading.
