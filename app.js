@@ -26,9 +26,9 @@
   ];
   const LEVEL_COLOR = { good: 'var(--good)', warning: 'var(--warning)', serious: 'var(--serious)', critical: 'var(--critical)' };
 
-  const RANGE_DAYS = { '1': 1, '7': 7, '30': 30, '90': 90, '365': 365, all: null };
-  const RANGE_TEXT = { '1': 'today', '7': 'last 7 days', '30': 'last 30 days', '90': 'last 90 days', '365': 'last year', all: 'all time' };
-  const PREV_TEXT = { '1': 'yesterday', '7': 'previous 7 days', '30': 'previous 30 days', '90': 'previous 90 days', '365': 'previous year' };
+  const RANGE_DAYS = { '1': 1, '3': 3, '7': 7, '30': 30, '90': 90, '365': 365, all: null };
+  const RANGE_TEXT = { '1': 'today', '3': 'last 3 days', '7': 'last 7 days', '30': 'last 30 days', '90': 'last 90 days', '365': 'last year', all: 'all time' };
+  const PREV_TEXT = { '1': 'yesterday', '3': 'previous 3 days', '7': 'previous 7 days', '30': 'previous 30 days', '90': 'previous 90 days', '365': 'previous year' };
 
   /* "in the last 7 days", or just "today" */
   const inRangeTxt = (t) => (t === 'today' ? 'today' : `in the ${t}`);

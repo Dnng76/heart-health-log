@@ -835,8 +835,8 @@ table { border-collapse: collapse; width: 100%; }
 }
 
 @media (max-width: 420px) {
-  #range-filter { flex-wrap: nowrap; }
-  #range-filter button { padding: 0 8px; }
+  #range-filter { flex-wrap: nowrap; max-width: 100%; }
+  #range-filter button { padding: 0 7px; font-size: 0.75rem; white-space: nowrap; }
   .filter-row { flex-wrap: wrap; }
 }
 
