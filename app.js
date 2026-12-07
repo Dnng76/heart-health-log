@@ -26,9 +26,12 @@
   ];
   const LEVEL_COLOR = { good: 'var(--good)', warning: 'var(--warning)', serious: 'var(--serious)', critical: 'var(--critical)' };
 
-  const RANGE_DAYS = { '7': 7, '30': 30, '90': 90, '365': 365, all: null };
-  const RANGE_TEXT = { '7': 'last 7 days', '30': 'last 30 days', '90': 'last 90 days', '365': 'last year', all: 'all time' };
-  const PREV_TEXT = { '7': 'previous 7 days', '30': 'previous 30 days', '90': 'previous 90 days', '365': 'previous year' };
+  const RANGE_DAYS = { '1': 1, '7': 7, '30': 30, '90': 90, '365': 365, all: null };
+  const RANGE_TEXT = { '1': 'today', '7': 'last 7 days', '30': 'last 30 days', '90': 'last 90 days', '365': 'last year', all: 'all time' };
+  const PREV_TEXT = { '1': 'yesterday', '7': 'previous 7 days', '30': 'previous 30 days', '90': 'previous 90 days', '365': 'previous year' };
+
+  /* "in the last 7 days", or just "today" */
+  const inRangeTxt = (t) => (t === 'today' ? 'today' : `in the ${t}`);
 
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -46,7 +49,7 @@
   const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const state = {
     entries: [],
-    settings: { unit: 'mgdl', theme: 'auto', range: '30', effects: !prefersReducedMotion, cholOpen: false },
+    settings: { unit: 'mgdl', theme: 'auto', range: '30', effects: !prefersReducedMotion, cholOpen: false, reviewedMonth: null },
     editingId: null,
     flashId: null,
   };
@@ -265,6 +268,7 @@
         if (data.settings.range in RANGE_DAYS) state.settings.range = data.settings.range;
         if (typeof data.settings.effects === 'boolean') state.settings.effects = data.settings.effects;
         if (typeof data.settings.cholOpen === 'boolean') state.settings.cholOpen = data.settings.cholOpen;
+        if (typeof data.settings.reviewedMonth === 'string' && /^\d{4}-\d{2}$/.test(data.settings.reviewedMonth)) state.settings.reviewedMonth = data.settings.reviewedMonth;
       }
     } catch (err) {
       console.error(err);
@@ -851,7 +855,7 @@
       minSpan: 20,
       ariaLabel: `Pulse chart, ${pulseEntries.length} readings, ${rangeTxt}. Use left and right arrow keys to step through readings. All values are also in the history table.`,
       emptyText: state.entries.some((e) => e.pulse != null)
-        ? `No pulse readings in the ${rangeTxt}.`
+        ? `No pulse readings ${inRangeTxt(rangeTxt)}.`
         : 'Your pulse will appear here once you log a reading with the PULSE number.',
       extraRows: (e) => {
         const rows = [];
@@ -878,8 +882,160 @@
       format: fmtDisplayValue,
       minSpan: isMmol() ? 1 : 40,
       ariaLabel: `Cholesterol chart in ${unitLabel()}, ${lipidEntries.length} readings, ${rangeTxt}. Use left and right arrow keys to step through readings. All values are also in the history table.`,
-      emptyText: `No cholesterol readings in the ${rangeTxt}.`,
+      emptyText: `No cholesterol readings ${inRangeTxt(rangeTxt)}.`,
     }, opts);
+  }
+
+  // ---------- Health verdict (top of the daily blood pressure panel) ----------
+  const VERDICT_TEXT = {
+    Normal: 'This is in the healthy range. Keep doing what you are doing.',
+    Elevated: 'A little above ideal. Less salt, regular activity and good sleep can bring it down.',
+    Low: 'Lower than usual. That is often fine, but tell your doctor if you feel dizzy or faint.',
+    'High, stage 1': 'Above the healthy range. Worth talking about with your doctor at your next visit.',
+    'High, stage 2': 'Well above the healthy range. Please talk to your doctor about these readings.',
+    'Hypertensive crisis': 'Very high. If you have chest pain, shortness of breath, weakness or vision changes, call emergency services now.',
+  };
+  // Where each level sits on the gauges (mmHg)
+  const SYS_BANDS = [
+    { to: 90, level: 'warning', label: 'Low' }, { to: 120, level: 'good', label: 'Normal' },
+    { to: 130, level: 'warning', label: 'Elevated' }, { to: 140, level: 'serious', label: 'Stage 1' },
+    { to: 180, level: 'critical', label: 'Stage 2' }, { to: 200, level: 'crisis', label: 'Crisis' },
+  ];
+  const DIA_BANDS = [
+    { to: 60, level: 'warning', label: 'Low' }, { to: 80, level: 'good', label: 'Normal' },
+    { to: 90, level: 'serious', label: 'Stage 1' }, { to: 120, level: 'critical', label: 'Stage 2' },
+    { to: 130, level: 'crisis', label: 'Crisis' },
+  ];
+
+  function gauge(name, value, bands, lo) {
+    const wrap = document.createElement('div');
+    wrap.className = 'gauge';
+    const head = document.createElement('div');
+    head.className = 'gauge-head';
+    const n = document.createElement('span');
+    n.textContent = name;
+    const v = document.createElement('strong');
+    v.textContent = `${value} mmHg`;
+    head.append(n, v);
+    wrap.appendChild(head);
+    const track = document.createElement('div');
+    track.className = 'gauge-track';
+    track.setAttribute('aria-hidden', 'true');
+    // Each band gets a readable width (not to scale); the marker is placed proportionally inside its band.
+    const weight = (b) => (b.label === 'Normal' || b.label === 'Stage 2' ? 1.5 : 1);
+    const totalW = bands.reduce((t, b) => t + weight(b), 0);
+    let from = lo, acc = 0, pos = 1;
+    bands.forEach((b, i) => {
+      const last = i === bands.length - 1;
+      if (pos === 1 && (value < b.to || last)) {
+        const f = Math.min(1, Math.max(0, (value - from) / (b.to - from)));
+        pos = (acc + f * weight(b)) / totalW;
+      }
+      acc += weight(b);
+      const seg = document.createElement('span');
+      seg.className = `gauge-seg lvl-${b.level}`;
+      seg.style.flexGrow = weight(b);
+      const lab = document.createElement('span');
+      lab.textContent = b.label;
+      seg.appendChild(lab);
+      if (value >= from && (value < b.to || b === bands[bands.length - 1])) seg.classList.add('here');
+      track.appendChild(seg);
+      from = b.to;
+    });
+    const marker = document.createElement('span');
+    marker.className = 'gauge-marker';
+    marker.style.left = `${(pos * 100).toFixed(1)}%`;
+    track.appendChild(marker);
+    wrap.appendChild(track);
+    return wrap;
+  }
+
+  function renderVerdict(list) {
+    const el = $('#bp-verdict');
+    if (!el) return;
+    el.textContent = '';
+    const bp = list.filter(hasBP);
+    const rangeTxt = RANGE_TEXT[state.settings.range];
+    if (!bp.length) {
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    const sys = Math.round(avg(bp.map((e) => e.sys)));
+    const dia = Math.round(avg(bp.map((e) => e.dia)));
+    const cls = classifyBP(sys, dia);
+    const crisisAny = bp.some((e) => classifyBP(e.sys, e.dia).crisis);
+    el.dataset.level = cls.level;
+
+    const top = document.createElement('div');
+    top.className = 'verdict-top';
+    top.appendChild(statusIcon(cls.level, 40));
+    const txt = document.createElement('div');
+    const kick = document.createElement('p');
+    kick.className = 'verdict-kicker';
+    kick.textContent = state.settings.range === '1' ? "Today's blood pressure" : `Your blood pressure, ${rangeTxt}`;
+    const h = document.createElement('p');
+    h.className = 'verdict-head';
+    h.textContent = cls.label;
+    const avgLine = document.createElement('p');
+    avgLine.className = 'verdict-avg';
+    avgLine.textContent = `${bp.length === 1 ? 'Reading' : 'Average'} ${sys}/${dia} mmHg${bp.length > 1 ? ` from ${bp.length} readings` : ''}`;
+    const meaning = document.createElement('p');
+    meaning.className = 'verdict-meaning';
+    meaning.textContent = VERDICT_TEXT[cls.label] || '';
+    txt.append(kick, h, avgLine, meaning);
+    top.appendChild(txt);
+    el.appendChild(top);
+
+    if (crisisAny && !cls.crisis) {
+      const warn = document.createElement('p');
+      warn.className = 'verdict-warn';
+      warn.appendChild(statusIcon('critical', 14));
+      warn.append(' At least one reading was in the crisis range (above 180/120). Please talk to your doctor about it.');
+      el.appendChild(warn);
+    }
+
+    const gauges = document.createElement('div');
+    gauges.className = 'gauges';
+    gauges.appendChild(gauge('Systolic (SYS, top number)', sys, SYS_BANDS, 70));
+    gauges.appendChild(gauge('Diastolic (DIA, bottom number)', dia, DIA_BANDS, 40));
+    el.appendChild(gauges);
+
+    // Quick facts
+    const facts = document.createElement('ul');
+    facts.className = 'verdict-facts';
+    const fact = (label, value, tone) => {
+      const li = document.createElement('li');
+      if (tone) li.dataset.tone = tone;
+      const v = document.createElement('strong');
+      v.textContent = value;
+      const l = document.createElement('span');
+      l.textContent = label;
+      li.append(v, l);
+      facts.appendChild(li);
+    };
+    const normal = bp.filter((e) => classifyBP(e.sys, e.dia).level === 'good').length;
+    fact('readings in the healthy range', `${normal} of ${bp.length}`, normal === bp.length ? 'good' : normal >= bp.length / 2 ? null : 'bad');
+    const latest = latestOf(bp);
+    const lc = classifyBP(latest.sys, latest.dia);
+    fact(`latest (${formatWhen(latest, false)}), ${lc.label}`, `${latest.sys}/${latest.dia}`, lc.level === 'good' ? 'good' : lc.level === 'warning' ? null : 'bad');
+    const prev = prevRange();
+    if (prev) {
+      const pb = state.entries.filter((e) => hasBP(e) && e.date >= prev.start && e.date <= prev.end);
+      if (pb.length) {
+        const ds = sys - Math.round(avg(pb.map((e) => e.sys)));
+        const dd = dia - Math.round(avg(pb.map((e) => e.dia)));
+        const sign = (v) => (v > 0 ? `▲ ${v}` : v < 0 ? `▼ ${-v}` : '±0');
+        const better = ds + dd < 0, worse = ds + dd > 0;
+        fact(`vs ${PREV_TEXT[state.settings.range]} (SYS / DIA)`, `${sign(ds)} / ${sign(dd)}`, better ? 'good' : worse ? 'bad' : null);
+      }
+    }
+    if (state.settings.range !== '1') {
+      const days = new Set(bp.map((e) => e.date)).size;
+      const total = RANGE_DAYS[state.settings.range] || Math.round((Date.now() - parseYmd(bp.reduce((m, e) => (e.date < m ? e.date : m), '9999')).getTime()) / DAY_MS) + 1;
+      fact('days measured', `${days} of ${total}`);
+    }
+    el.appendChild(facts);
   }
 
   // ---------- Daily blood pressure chart ----------
@@ -919,6 +1075,14 @@
      Long ranges, or too little room for a bar a day, use one slot per week instead. */
   function dailySlots(list, maxSlots) {
     const bp = list.filter(hasBP);
+    if (state.settings.range === '1') {
+      // Today: one bar per reading, labelled with its time
+      const slots = bp.slice().sort(byTimeAsc).map((e) => {
+        const d = parseYmd(e.date);
+        return summarizeSlot({ from: e.date, to: e.date, date: d, readings: [e], label: e.time ? fmtTime.format(entryTime(e)) : 'No time' });
+      });
+      return { slots, weekly: false, perReading: true };
+    }
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const n = RANGE_DAYS[state.settings.range];
@@ -979,21 +1143,25 @@
     const ph = H - M.t - M.b;
 
     const example = !state.entries.some(hasBP);
-    let slots, weekly = false;
+    let slots, weekly = false, perReading = false;
     if (example) {
       slots = exampleSlots();
     } else {
-      ({ slots, weekly } = dailySlots(list, Math.floor(pw / 7)));
+      ({ slots, weekly, perReading } = dailySlots(list, Math.floor(pw / 7)));
       if (!slots.some((s) => s.cls)) {
+        renderVerdict(list);
         const p = document.createElement('p');
         p.className = 'chart-empty';
-        p.textContent = `No blood pressure readings in the ${rangeTxt}. Choose a longer range above to see older ones.`;
+        p.textContent = `No blood pressure readings ${inRangeTxt(rangeTxt)}. Choose a longer range above to see older ones.`;
         host.appendChild(p);
         return;
       }
     }
-    $('#daily-title').textContent = weekly ? 'Weekly blood pressure' : 'Daily blood pressure';
-    $('#daily-sub').textContent = weekly
+    if (!example) renderVerdict(list); else renderVerdict([]);
+    $('#daily-title').textContent = perReading ? "Today's blood pressure" : weekly ? 'Weekly blood pressure' : 'Daily blood pressure';
+    $('#daily-sub').textContent = perReading
+      ? 'Each bar is one reading, from DIA (bottom) up to SYS (top), in mmHg'
+      : weekly
       ? "Each bar is one week's average, from DIA (bottom) up to SYS (top), in mmHg"
       : 'Each bar goes from DIA (bottom) up to SYS (top), in mmHg. Days with more than one reading show the average.';
 
@@ -1005,7 +1173,7 @@
     const n = slots.length;
     const sw = pw / n;
     const cx = (i) => M.l + sw * (i + 0.5);
-    const bw = Math.max(3, Math.min(34, sw * 0.58));
+    const bw = Math.max(3, Math.min(perReading ? 48 : 34, sw * 0.58));
     const lastIdx = slots.reduce((m, s, i) => (s.cls ? i : m), -1);
     const latest = slots[lastIdx];
 
@@ -1031,7 +1199,12 @@
 
     // Day / week labels along the bottom; the last slot is today
     const tYmd = todayYmd();
-    if (!weekly && sw >= 40) {
+    if (perReading) {
+      slots.forEach((s, i) => {
+        const a = svgEl('text', { x: cx(i), y: M.t + ph + 17, class: 'tick', 'text-anchor': 'middle' }, gAxis);
+        a.textContent = s.label;
+      });
+    } else if (!weekly && sw >= 40) {
       slots.forEach((s, i) => {
         const isToday = s.from === tYmd;
         const a = svgEl('text', { x: cx(i), y: M.t + ph + 17, class: `tick${isToday ? ' today' : ''}`, 'text-anchor': 'middle' }, gAxis);
@@ -1166,7 +1339,7 @@
       tip.textContent = '';
       const head = document.createElement('div');
       head.className = 'tip-head';
-      head.textContent = weekly ? `Week of ${fmtDate.format(s.date)}` : fmtWeekdayDate.format(s.date);
+      head.textContent = perReading ? `Today, ${s.label}` : weekly ? `Week of ${fmtDate.format(s.date)}` : fmtWeekdayDate.format(s.date);
       tip.appendChild(head);
       if (!s.cls) {
         tip.appendChild(tipRow('—', 'No reading'));
@@ -1374,7 +1547,7 @@
       if (syms.length) subs.push(`Monitor showed: ${syms.join(', ')}`);
       el.appendChild(makeTile({ key: 'bp-latest', label: 'Latest blood pressure', value: `${Math.round(last.sys)}/${Math.round(last.dia)}`, unit: 'mmHg', status: classifyBP(last.sys, last.dia), subs }));
     } else {
-      el.appendChild(makeTile({ key: 'bp-latest', label: 'Latest blood pressure', value: none, muted: true, subs: [`No readings in the ${rangeTxt}`] }));
+      el.appendChild(makeTile({ key: 'bp-latest', label: 'Latest blood pressure', value: none, muted: true, subs: [`No readings ${inRangeTxt(rangeTxt)}`] }));
     }
 
     // 2. Average blood pressure for the range, with change vs the previous period
@@ -1414,7 +1587,7 @@
       if (irr) subs.push(`♡ Irregular heartbeat on ${irr} reading${irr === 1 ? '' : 's'}`);
       el.appendChild(makeTile({ key: 'pulse', label: `Average pulse, ${rangeTxt}`, value: String(Math.round(avg(pl.map((e) => e.pulse)))), unit: '/min', subs }));
     } else {
-      el.appendChild(makeTile({ key: 'pulse', label: `Average pulse, ${rangeTxt}`, value: none, muted: true, subs: [`No readings in the ${rangeTxt}`] }));
+      el.appendChild(makeTile({ key: 'pulse', label: `Average pulse, ${rangeTxt}`, value: none, muted: true, subs: [`No readings ${inRangeTxt(rangeTxt)}`] }));
     }
 
     // Latest cholesterol (only once you've logged some)
@@ -1435,7 +1608,7 @@
         subs,
       }));
     } else if (state.entries.some(hasLipids)) {
-      el.appendChild(makeTile({ key: `chol-${state.settings.unit}`, label: 'Latest cholesterol', value: none, muted: true, subs: [`No readings in the ${rangeTxt}`] }));
+      el.appendChild(makeTile({ key: `chol-${state.settings.unit}`, label: 'Latest cholesterol', value: none, muted: true, subs: [`No readings ${inRangeTxt(rangeTxt)}`] }));
     }
 
     // 4. Logging streak (always based on every reading, not the range)
@@ -1483,7 +1656,7 @@
       empty.hidden = false;
       table.hidden = true;
       empty.textContent = state.entries.length
-        ? `No readings in the ${RANGE_TEXT[state.settings.range]}. Choose a longer range above to see older ones.`
+        ? `No readings ${inRangeTxt(RANGE_TEXT[state.settings.range])}. Choose a longer range above to see older ones.`
         : 'No readings yet. Log your first one above.';
       return;
     }
@@ -1648,8 +1821,442 @@
     renderTiles(list);
     renderCharts(list, { animate: !!o.animate, delay: o.delay || 0, highlightT: o.highlight ? entryTime(o.highlight) : null });
     renderHistory(list);
+    renderCalendar();
     state.flashId = null;
     updateHeartbeat();
+  }
+
+  // ---------- Calendar ----------
+  const fmtMonthLong = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
+  const fmtMonthOnly = new Intl.DateTimeFormat(undefined, { month: 'long' });
+  const monthKeyOf = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+  const monthStart = (key) => { const [y, m] = key.split('-').map(Number); return new Date(y, m - 1, 1); };
+  const shiftMonth = (key, n) => { const d = monthStart(key); d.setMonth(d.getMonth() + n); return monthKeyOf(d); };
+  const daysIn = (key) => { const d = monthStart(key); return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); };
+  const cal = { month: monthKeyOf(new Date()), selected: null };
+
+  /* Readings grouped by date, with each day's average BP level. */
+  function dayIndex() {
+    const map = new Map();
+    for (const e of state.entries) {
+      if (!map.has(e.date)) map.set(e.date, { readings: [] });
+      map.get(e.date).readings.push(e);
+    }
+    for (const day of map.values()) {
+      const bp = day.readings.filter(hasBP);
+      day.bp = bp.length ? summarizeSlot({ readings: bp.slice() }) : null;
+      day.lipids = day.readings.some(hasLipids);
+    }
+    return map;
+  }
+
+  /* How many days of the month count so far (the whole month if it's over). */
+  function daysSoFar(key) {
+    const nowKey = monthKeyOf(new Date());
+    if (key < nowKey) return daysIn(key);
+    if (key > nowKey) return 0;
+    return new Date().getDate();
+  }
+
+  function renderCalendar() {
+    const grid = $('#cal-grid');
+    if (!grid) return;
+    const idx = dayIndex();
+    const key = cal.month;
+    const start = monthStart(key);
+    const today = todayYmd();
+    const firstLogged = state.entries.length ? state.entries.reduce((m, e) => (e.date < m ? e.date : m), '9999') : null;
+    $('#cal-month').textContent = fmtMonthLong.format(start);
+    $('#cal-next').disabled = key >= monthKeyOf(new Date());
+
+    grid.textContent = '';
+    const head = document.createElement('div');
+    head.className = 'cal-row cal-weekdays';
+    head.setAttribute('role', 'row');
+    for (let i = 0; i < 7; i++) {
+      const c = document.createElement('div');
+      c.className = 'cal-wd';
+      c.setAttribute('role', 'columnheader');
+      c.textContent = fmtWeekday.format(new Date(2024, 0, 7 + i) /* 7 Jan 2024 was a Sunday */);
+      head.appendChild(c);
+    }
+    grid.appendChild(head);
+
+    const n = daysIn(key);
+    let logged = 0;
+    let row = null;
+    const lead = start.getDay();
+    const cells = Math.ceil((lead + n) / 7) * 7;
+    for (let i = 0; i < cells; i++) {
+      if (i % 7 === 0) {
+        row = document.createElement('div');
+        row.className = 'cal-row';
+        row.setAttribute('role', 'row');
+        grid.appendChild(row);
+      }
+      const dayNum = i - lead + 1;
+      if (dayNum < 1 || dayNum > n) {
+        const blank = document.createElement('div');
+        blank.className = 'cal-cell cal-blank';
+        blank.setAttribute('role', 'gridcell');
+        row.appendChild(blank);
+        continue;
+      }
+      const date = `${key}-${pad2(dayNum)}`;
+      const info = idx.get(date);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cal-cell';
+      btn.setAttribute('role', 'gridcell');
+      btn.dataset.date = date;
+      const num = document.createElement('span');
+      num.className = 'cal-num';
+      num.textContent = dayNum;
+      btn.appendChild(num);
+      const mark = document.createElement('span');
+      mark.className = 'cal-mark';
+      btn.appendChild(mark);
+      let desc;
+      if (info) {
+        logged++;
+        btn.classList.add('logged');
+        const r = info.readings.length;
+        if (info.bp) {
+          btn.dataset.level = info.bp.cls.level;
+          mark.appendChild(statusIcon(info.bp.cls.level, 13));
+          desc = `${r} reading${r === 1 ? '' : 's'}, average ${info.bp.sys}/${info.bp.dia}, ${info.bp.cls.label}`;
+        } else {
+          btn.dataset.level = 'chol';
+          const dot = document.createElement('span');
+          dot.className = 'cal-chol-dot';
+          mark.appendChild(dot);
+          desc = 'cholesterol only';
+        }
+        if (r > 1) {
+          const cnt = document.createElement('span');
+          cnt.className = 'cal-count';
+          cnt.textContent = `×${r}`;
+          btn.appendChild(cnt);
+        }
+      } else if (date > today) {
+        btn.classList.add('future');
+        btn.disabled = true;
+        desc = 'upcoming';
+      } else if (firstLogged && date >= firstLogged && date < today) {
+        btn.classList.add('missed');
+        desc = 'not logged';
+      } else {
+        desc = 'not logged';
+      }
+      if (date === today) { btn.classList.add('today'); desc += ', today'; }
+      if (date === cal.selected) btn.classList.add('selected');
+      btn.setAttribute('aria-pressed', String(date === cal.selected));
+      btn.setAttribute('aria-label', `${fmtWeekdayDate.format(parseYmd(date))}: ${desc}`);
+      row.appendChild(btn);
+    }
+
+    const so = daysSoFar(key);
+    const month = fmtMonthOnly.format(start);
+    $('#cal-summary').textContent = so
+      ? `Logged ${logged} of ${so} day${so === 1 ? '' : 's'} in ${month}${so < n ? ' so far' : ''}`
+      : `${month} hasn't started yet`;
+    renderCalendarLegend();
+    renderCalendarDetail(idx);
+  }
+
+  function renderCalendarLegend() {
+    const el = $('#cal-legend');
+    if (el.childElementCount) return;
+    LEVELS.forEach((l) => {
+      const item = document.createElement('span');
+      item.className = 'legend-item';
+      item.appendChild(statusIcon(l.level, 13));
+      item.appendChild(document.createTextNode(l.label));
+      el.appendChild(item);
+    });
+    const add = (cls, text) => {
+      const item = document.createElement('span');
+      item.className = 'legend-item';
+      const k = document.createElement('span');
+      k.className = cls;
+      item.appendChild(k);
+      item.appendChild(document.createTextNode(text));
+      el.appendChild(item);
+    };
+    add('cal-chol-dot', 'Cholesterol only');
+    add('cal-missed-key', 'Missed day');
+  }
+
+  function renderCalendarDetail(idx) {
+    const box = $('#cal-detail');
+    const date = cal.selected;
+    box.textContent = '';
+    if (!date || !date.startsWith(cal.month)) { box.hidden = true; return; }
+    box.hidden = false;
+    const info = (idx || dayIndex()).get(date);
+    const h = document.createElement('h3');
+    h.textContent = fmtWeekdayDate.format(parseYmd(date));
+    box.appendChild(h);
+    if (!info) {
+      const p = document.createElement('p');
+      p.className = 'cal-none';
+      p.textContent = 'No reading on this day.';
+      box.appendChild(p);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn btn-primary btn-sm no-print';
+      b.textContent = 'Log a reading for this day';
+      b.addEventListener('click', () => {
+        if (state.editingId) resetForm();
+        $('#f-date').value = date;
+        $('.log-card').scrollIntoView({ behavior: motionOn() ? 'smooth' : 'auto', block: 'start' });
+        $('#f-sys').focus({ preventScroll: true });
+      });
+      box.appendChild(b);
+      return;
+    }
+    const ul = document.createElement('ul');
+    ul.className = 'cal-readings';
+    info.readings.slice().sort(byTimeAsc).forEach((e) => {
+      const li = document.createElement('li');
+      const t = document.createElement('span');
+      t.className = 'cal-time';
+      t.textContent = e.time ? fmtTime.format(entryTime(e)) : '—';
+      li.appendChild(t);
+      const main = document.createElement('span');
+      main.className = 'cal-vals';
+      const parts = [];
+      if (hasBP(e)) parts.push(`${e.sys}/${e.dia} mmHg`);
+      if (e.pulse != null) parts.push(`pulse ${e.pulse}`);
+      LIPIDS.forEach((l) => { if (e[l.key] != null) parts.push(`${l.label} ${fmtLipid(l.key, e[l.key])}`); });
+      main.textContent = parts.join(' · ');
+      li.appendChild(main);
+      const cls = classifyBP(e.sys, e.dia);
+      if (cls) li.appendChild(statusPill(cls));
+      if (e.note) {
+        const note = document.createElement('span');
+        note.className = 'cal-note';
+        note.textContent = e.note;
+        li.appendChild(note);
+      }
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'btn btn-ghost btn-sm no-print cal-edit';
+      edit.textContent = 'Edit';
+      edit.addEventListener('click', () => startEdit(e.id));
+      li.appendChild(edit);
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+  }
+
+  // ---------- Monthly review ----------
+  let reviewKey = null;
+
+  function monthEntries(key) {
+    return state.entries.filter((e) => e.date.startsWith(key + '-'));
+  }
+
+  function bestStreak(dates) {
+    const set = new Set(dates);
+    let best = 0;
+    for (const d of set) {
+      const prev = parseYmd(d); prev.setDate(prev.getDate() - 1);
+      if (set.has(ymd(prev))) continue;
+      let n = 0;
+      const cur = parseYmd(d);
+      while (set.has(ymd(cur))) { n++; cur.setDate(cur.getDate() + 1); }
+      best = Math.max(best, n);
+    }
+    return best;
+  }
+
+  function reviewStat(label, value, sub, level) {
+    const box = document.createElement('div');
+    box.className = 'rv-stat';
+    if (level) box.dataset.level = level;
+    const l = document.createElement('span');
+    l.className = 'rv-label';
+    l.textContent = label;
+    const v = document.createElement('span');
+    v.className = 'rv-value';
+    v.textContent = value;
+    box.append(l, v);
+    if (sub) {
+      const s = document.createElement('span');
+      s.className = 'rv-sub';
+      if (sub instanceof Node) s.appendChild(sub); else s.textContent = sub;
+      box.appendChild(s);
+    }
+    return box;
+  }
+
+  function renderReview(key) {
+    reviewKey = key;
+    const start = monthStart(key);
+    $('#review-title').textContent = fmtMonthLong.format(start);
+    $('#review-next').disabled = key >= monthKeyOf(new Date());
+    const out = $('#review-content');
+    out.textContent = '';
+    const list = monthEntries(key);
+    $('#review-csv').disabled = !list.length;
+    if (!list.length) {
+      const p = document.createElement('p');
+      p.className = 'rv-empty';
+      p.textContent = `No readings in ${fmtMonthLong.format(start)}.`;
+      out.appendChild(p);
+      return;
+    }
+
+    const dates = [...new Set(list.map((e) => e.date))];
+    const so = daysSoFar(key) || daysIn(key);
+    const pct = Math.round((dates.length / so) * 100);
+    const bp = list.filter(hasBP);
+    const grid = document.createElement('div');
+    grid.className = 'rv-grid';
+    grid.appendChild(reviewStat('Days logged', `${dates.length} / ${so}`, `${pct}% of days · ${list.length} reading${list.length === 1 ? '' : 's'}`));
+    grid.appendChild(reviewStat('Longest streak', `${bestStreak(dates)} day${bestStreak(dates) === 1 ? '' : 's'}`, 'in a row'));
+
+    let avgCls = null;
+    if (bp.length) {
+      const s = Math.round(avg(bp.map((e) => e.sys)));
+      const d = Math.round(avg(bp.map((e) => e.dia)));
+      avgCls = classifyBP(s, d);
+      let change = null;
+      const prevBP = monthEntries(shiftMonth(key, -1)).filter(hasBP);
+      if (prevBP.length) {
+        const ds = s - Math.round(avg(prevBP.map((e) => e.sys)));
+        const dd = d - Math.round(avg(prevBP.map((e) => e.dia)));
+        const sign = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '±0');
+        change = `${sign(ds)} / ${sign(dd)} vs ${fmtMonthOnly.format(monthStart(shiftMonth(key, -1)))}`;
+      }
+      grid.appendChild(reviewStat('Average BP', `${s}/${d}`, change || statusPill(avgCls), avgCls.level));
+      const hi = bp.reduce((a, b) => (b.sys > a.sys || (b.sys === a.sys && b.dia > a.dia) ? b : a));
+      const lo = bp.reduce((a, b) => (b.sys < a.sys || (b.sys === a.sys && b.dia < a.dia) ? b : a));
+      grid.appendChild(reviewStat('Highest', `${hi.sys}/${hi.dia}`, fmtDateShort.format(parseYmd(hi.date)), classifyBP(hi.sys, hi.dia).level));
+      grid.appendChild(reviewStat('Lowest', `${lo.sys}/${lo.dia}`, fmtDateShort.format(parseYmd(lo.date)), classifyBP(lo.sys, lo.dia).level));
+      const pulses = list.filter((e) => e.pulse != null).map((e) => e.pulse);
+      if (pulses.length) grid.appendChild(reviewStat('Average pulse', `${Math.round(avg(pulses))}`, `/min · ${Math.min(...pulses)}–${Math.max(...pulses)}`));
+    }
+    out.appendChild(grid);
+
+    if (bp.length) {
+      // How the month's readings split across BP levels
+      const counts = { good: 0, warning: 0, serious: 0, critical: 0 };
+      bp.forEach((e) => { counts[classifyBP(e.sys, e.dia).level]++; });
+      const sec = document.createElement('div');
+      sec.className = 'rv-levels';
+      const h = document.createElement('h3');
+      h.textContent = 'Blood pressure readings by level';
+      sec.appendChild(h);
+      const bar = document.createElement('div');
+      bar.className = 'rv-bar';
+      bar.setAttribute('aria-hidden', 'true');
+      LEVELS.forEach((l) => {
+        if (!counts[l.level]) return;
+        const seg = document.createElement('span');
+        seg.style.flexGrow = counts[l.level];
+        seg.style.background = LEVEL_COLOR[l.level];
+        bar.appendChild(seg);
+      });
+      sec.appendChild(bar);
+      const leg = document.createElement('div');
+      leg.className = 'legend rv-legend';
+      LEVELS.forEach((l) => {
+        const item = document.createElement('span');
+        item.className = 'legend-item';
+        item.appendChild(statusIcon(l.level, 13));
+        item.appendChild(document.createTextNode(`${l.label}: ${counts[l.level]}`));
+        leg.appendChild(item);
+      });
+      sec.appendChild(leg);
+      out.appendChild(sec);
+
+      const crises = bp.filter((e) => classifyBP(e.sys, e.dia).crisis).length;
+      const normalPct = Math.round((counts.good / bp.length) * 100);
+      const msg = document.createElement('p');
+      msg.className = 'rv-msg';
+      msg.textContent = crises
+        ? `${crises} reading${crises === 1 ? ' was' : 's were'} in the hypertensive crisis range. Please talk to your doctor about these.`
+        : normalPct >= 75 ? `Nice month: ${normalPct}% of your readings were Normal.`
+        : `${normalPct}% of your readings were Normal. Your average was ${avgCls.label.toLowerCase()}.`;
+      out.appendChild(msg);
+    }
+
+    const lip = list.filter(hasLipids);
+    if (lip.length) {
+      const sec = document.createElement('div');
+      sec.className = 'rv-lipids';
+      const h = document.createElement('h3');
+      h.textContent = `Cholesterol (${unitLabel()})`;
+      sec.appendChild(h);
+      const ul = document.createElement('ul');
+      LIPIDS.forEach((l) => {
+        const last = latestOf(lip.filter((e) => e[l.key] != null));
+        if (!last) return;
+        const li = document.createElement('li');
+        li.append(`${l.name}: ${fmtLipid(l.key, last[l.key])} `);
+        li.appendChild(statusPill(classifyLipid(l.key, last[l.key])));
+        ul.appendChild(li);
+      });
+      sec.appendChild(ul);
+      out.appendChild(sec);
+    }
+
+    if (dates.length < so) {
+      const p = document.createElement('p');
+      p.className = 'rv-note';
+      const missed = so - dates.length;
+      p.textContent = `${missed} day${missed === 1 ? '' : 's'} without a reading. Tap a day on the calendar to see it.`;
+      out.appendChild(p);
+    }
+  }
+
+  function openReview(key) {
+    const dlg = $('#review-dialog');
+    renderReview(key);
+    if (dlg.open) return;
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+    $('#review-close').focus();
+    if (motionOn() && monthEntries(key).length) setTimeout(() => fx.confetti && fx.confetti(), 250);
+  }
+
+  function closeReview() {
+    const dlg = $('#review-dialog');
+    if (dlg.open) dlg.close();
+    dlg.removeAttribute('open');
+  }
+
+  /* The first time the app opens in a new month, show last month's review (once). */
+  function maybeAutoReview() {
+    const last = shiftMonth(monthKeyOf(new Date()), -1);
+    if (state.settings.reviewedMonth && state.settings.reviewedMonth >= last) return;
+    if (!monthEntries(last).length) return;
+    state.settings.reviewedMonth = last;
+    persist();
+    setTimeout(() => openReview(last), motionOn() ? 900 : 200);
+  }
+
+  function bindCalendar() {
+    const go = (n) => { cal.month = shiftMonth(cal.month, n); renderCalendar(); };
+    $('#cal-prev').addEventListener('click', () => go(-1));
+    $('#cal-next').addEventListener('click', () => go(1));
+    $('#cal-today').addEventListener('click', () => { cal.month = monthKeyOf(new Date()); cal.selected = todayYmd(); renderCalendar(); });
+    $('#cal-review').addEventListener('click', () => openReview(cal.month));
+    $('#cal-grid').addEventListener('click', (ev) => {
+      const b = ev.target.closest('.cal-cell[data-date]');
+      if (!b || b.disabled) return;
+      cal.selected = cal.selected === b.dataset.date ? null : b.dataset.date;
+      renderCalendar();
+      const again = $(`.cal-cell[data-date="${b.dataset.date}"]`);
+      if (again) again.focus({ preventScroll: true });
+    });
+    const dlg = $('#review-dialog');
+    $('#review-close').addEventListener('click', closeReview);
+    $('#review-prev').addEventListener('click', () => renderReview(shiftMonth(reviewKey, -1)));
+    $('#review-next').addEventListener('click', () => renderReview(shiftMonth(reviewKey, 1)));
+    $('#review-csv').addEventListener('click', () => exportCSV(reviewKey));
+    dlg.addEventListener('click', (ev) => { if (ev.target === dlg) closeReview(); });
   }
 
   // ---------- Form ----------
@@ -1925,13 +2532,15 @@
     return s;
   }
 
-  function exportCSV() {
-    if (!state.entries.length) { toast('Nothing to export yet.'); return; }
+  function exportCSV(monthKey) {
+    const month = typeof monthKey === 'string' ? monthKey : null;
+    const src = month ? monthEntries(month) : state.entries;
+    if (!src.length) { toast('Nothing to export yet.'); return; }
     const sfx = isMmol() ? 'mmol_l' : 'mg_dl';
     const header = ['date', 'time', 'systolic_mmhg', 'diastolic_mmhg', 'pulse_bpm', 'bp_category', 'irregular_heartbeat', 'body_movement',
       `total_cholesterol_${sfx}`, `ldl_${sfx}`, `hdl_${sfx}`, `triglycerides_${sfx}`, 'notes'];
     const lines = [header.join(',')];
-    state.entries.slice().sort(byTimeAsc).forEach((e) => {
+    src.slice().sort(byTimeAsc).forEach((e) => {
       const cls = classifyBP(e.sys, e.dia);
       const lip = (k) => (e[k] == null ? '' : isMmol() ? toDisplay(k, e[k]).toFixed(2) : String(round(e[k], 1)));
       lines.push([
@@ -1939,8 +2548,8 @@
         lip('total'), lip('ldl'), lip('hdl'), lip('trig'),
       ].map((v) => csvCell(v, false)).concat(csvCell(e.note, true)).join(','));
     });
-    const n = state.entries.length;
-    download(`heart-health-log-${todayYmd()}.csv`, '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
+    const n = src.length;
+    download(`heart-health-log-${month || todayYmd()}.csv`, '﻿' + lines.join('\r\n'), 'text/csv;charset=utf-8');
     toast(`Downloaded ${n} reading${n === 1 ? '' : 's'} as CSV`);
   }
 
@@ -2124,6 +2733,7 @@
 
   // ---------- Events ----------
   function bind() {
+    bindCalendar();
     form().addEventListener('submit', onSubmit);
     $('#cancel-edit').addEventListener('click', () => { resetForm(); renderHistory(entriesInRange()); });
     ['f-sys', 'f-dia'].forEach((id) => $(`#${id}`).addEventListener('input', updatePreview));
@@ -2234,6 +2844,7 @@
       $('#f-date').max = lastDay;
       if (formUntouched) setDefaultsForNew();
       renderAll();
+      maybeAutoReview();
     };
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshDay(); });
     setInterval(refreshDay, 60000);
@@ -2263,4 +2874,5 @@
     setTimeout(() => document.documentElement.classList.remove('entering'), 1600);
   }
   renderAll({ animate: true, delay: motionOn() ? 350 : 0 });
+  maybeAutoReview();
 })();
